@@ -48,6 +48,7 @@ Generate a private key and note the App ID + Installation ID. The App is local t
 | `LOGISK_AZURE_SUBSCRIPTION_ID` | `<subscription-id>` | idem |
 | `LOGISK_POSTGRES_SERVER` | `pg-<customer>` | (informational; apps read via `/set-secret` PGHOST) |
 | `LOGISK_POSTGRES_RG` | `rg-<customer>` | (informational) |
+| `LOGISK_CI_RUNNER` | `gb-2cpu` | **Optional.** Runner label for the PR/publish workflows (see [Runners](#runners)). Unset → `ubuntu-latest`. |
 
 **Set the following as org-level secrets:**
 
@@ -76,7 +77,25 @@ All reusable workflow inputs default to these names, so a caller usually needs n
       keyvault_name: ${{ vars.LOGISK_KEYVAULT_NAME }}
 ```
 
-(`ai-review` / `lb-review-gate` additionally take `ANTHROPIC_API_KEY` in the secrets map.) The App ID + installation ID must also exist as org **secrets** (they do on current customer orgs), since org variables never reach the reusable workflows. See the `example-*.yaml` files — they show the full pattern.
+(`ai-review` / `lb-review-gate` additionally take `ANTHROPIC_API_KEY` in the secrets map.) The App ID + installation ID must also exist as org **secrets** (they do on current customer orgs), because the workflows read them from the secrets map. See the `example-*.yaml` files — they show the full pattern.
+
+Org **variables** do reach the reusable workflows: `vars.*` inside them resolves against the caller's org (verified from `godtbrod/ci-runner-test` on 2026-12-08, in `runs-on`, job `env`, step `env` and inline). Only `secrets: inherit` stops at the org boundary. Passing values explicitly via `with:` keeps working and stays the pattern for existing inputs.
+
+## Runners
+
+The PR/publish workflows (`build-and-push`, `open-draft-pr`, `update-{prod,preview}-manifest`, `sync-open-prs`, `verify-{preview,prod}`, `ai-review`, `lb-review-gate`) run on
+
+```yaml
+runs-on: ${{ inputs.runner || vars.LOGISK_CI_RUNNER || 'ubuntu-latest' }}
+```
+
+- Nothing set → `ubuntu-latest`, as before.
+- Org variable `LOGISK_CI_RUNNER` (e.g. `gb-2cpu`, Logisk's self-hosted runners for godt brød; see the `ci-runners` repo) moves every caller in that org. Give it visibility *private repositories*: Logisk's runner groups only admit private repos, and a public repo then doesn't see the variable and stays on `ubuntu-latest`. Set it to `ubuntu-latest` to send the whole org back to GitHub at once.
+- The `runner` input overrides both for one call.
+
+On a self-hosted runner that can resolve `buildkitd.ci-cache.svc.cluster.local` (every Logisk runner), `build-and-push` builds on that node's shared BuildKit, which keeps a persistent layer cache, and skips the GitHub Actions cache (slow to upload to from there). Elsewhere it uses a local builder with `type=gha` as before. `verify-preview` likewise drops `setup-node`'s GitHub cache on self-hosted runners.
+
+The secret and database workflows (`set-secret`, `delete-secret`, `list-secrets`, `drop-preview-db`, `run-migration`) stay on `ubuntu-latest`: they need the Azure CLI, which Logisk's runner image doesn't have, and run rarely.
 
 ## How a customer app repo consumes these
 

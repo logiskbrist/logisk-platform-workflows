@@ -2,6 +2,11 @@ name: update-preview-manifest
 on:
   workflow_call:
     inputs:
+      runner:
+        required: false
+        type: string
+        default: ''
+        description: "Runner label for this workflow's jobs. Empty = the caller org's LOGISK_CI_RUNNER variable, else ubuntu-latest."
       image_tag:
         required: true
         type: string
@@ -52,7 +57,7 @@ permissions:
 
 jobs:
   bump:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.LOGISK_CI_RUNNER || 'ubuntu-latest' }}
     outputs:
       previous_tag: ${{ steps.bump.outputs.previous_tag }}
       image_tag: ${{ steps.bump.outputs.image_tag }}

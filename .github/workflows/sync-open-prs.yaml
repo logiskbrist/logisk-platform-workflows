@@ -32,6 +32,11 @@ name: sync-open-prs
 on:
   workflow_call:
     inputs:
+      runner:
+        required: false
+        type: string
+        default: ''
+        description: "Runner label for this workflow's jobs. Empty = the caller org's LOGISK_CI_RUNNER variable, else ubuntu-latest."
       base_branch:
         required: false
         type: string
@@ -96,7 +101,7 @@ jobs:
   # publish pushes to the base a few minutes in is manifests-only, so it never
   # counts. Any doubt (API error, custom base_branch) fails open: sync now.
   debounce:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.LOGISK_CI_RUNNER || 'ubuntu-latest' }}
     # Expressions can't add, so this is fixed; the script caps the wait at 60.
     timeout-minutes: 65
     outputs:
@@ -204,7 +209,7 @@ jobs:
   sync-open-prs:
     needs: debounce
     if: needs.debounce.outputs.superseded != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.LOGISK_CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     # Two quick merges to the base must not sync the same branches at once;
     # the queued run picks up the newer base anyway.

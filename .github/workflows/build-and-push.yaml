@@ -2,6 +2,11 @@ name: build-and-push
 on:
   workflow_call:
     inputs:
+      runner:
+        required: false
+        type: string
+        default: ''
+        description: "Runner label for this workflow's jobs. Empty = the caller org's LOGISK_CI_RUNNER variable, else ubuntu-latest."
       context:
         required: false
         type: string
@@ -30,7 +35,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.LOGISK_CI_RUNNER || 'ubuntu-latest' }}
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       image: ${{ steps.image.outputs.name }}
@@ -59,7 +64,34 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - id: builder
+        # On Logisk's self-hosted runners (ci-4cpu, gb-2cpu) each node runs a
+        # shared BuildKit daemon with a persistent layer cache (ci-runners repo,
+        # k8s/ci-cache.yaml). Build there instead of in a throwaway builder, and
+        # skip the GitHub Actions cache, which is slow to upload to from those
+        # machines. Anywhere else (GitHub-hosted, or a self-hosted runner
+        # without that service) nothing changes: a local builder + type=gha.
+        name: choose builder
+        env:
+          RUNNER_ENV: ${{ runner.environment }}
+          BUILDKIT_HOST: buildkitd.ci-cache.svc.cluster.local
+        run: |
+          if [ "$RUNNER_ENV" = "self-hosted" ] && getent hosts "$BUILDKIT_HOST" >/dev/null; then
+            echo "driver=remote" >> "$GITHUB_OUTPUT"
+            echo "endpoint=tcp://$BUILDKIT_HOST:1234" >> "$GITHUB_OUTPUT"
+            echo "gha_cache=false" >> "$GITHUB_OUTPUT"
+            echo "Building on the node's shared BuildKit ($BUILDKIT_HOST)."
+          else
+            echo "driver=docker-container" >> "$GITHUB_OUTPUT"
+            echo "endpoint=" >> "$GITHUB_OUTPUT"
+            echo "gha_cache=true" >> "$GITHUB_OUTPUT"
+            echo "Building with a local builder and the GitHub Actions cache."
+          fi
+
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ steps.builder.outputs.driver }}
+          endpoint: ${{ steps.builder.outputs.endpoint }}
 
       - uses: docker/build-push-action@v5
         with:
@@ -74,5 +106,6 @@ jobs:
           # the ARG are unaffected — buildkit only emits a warning.
           build-args: |
             IMAGE_TAG=${{ steps.tag.outputs.tag }}
-          cache-from: type=gha,scope=${{ github.workflow }}${{ inputs.image_suffix }}
-          cache-to: type=gha,mode=max,scope=${{ github.workflow }}${{ inputs.image_suffix }}
+          # Empty on the shared BuildKit: its own layer cache does the job.
+          cache-from: ${{ steps.builder.outputs.gha_cache == 'true' && format('type=gha,scope={0}{1}', github.workflow, inputs.image_suffix) || '' }}
+          cache-to: ${{ steps.builder.outputs.gha_cache == 'true' && format('type=gha,mode=max,scope={0}{1}', github.workflow, inputs.image_suffix) || '' }}

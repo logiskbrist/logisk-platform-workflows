@@ -11,6 +11,11 @@ name: ai-review
 on:
   workflow_call:
     inputs:
+      runner:
+        required: false
+        type: string
+        default: ''
+        description: "Runner label for this workflow's jobs. Empty = the caller org's LOGISK_CI_RUNNER variable, else ubuntu-latest."
       pr_number:
         required: false
         type: string
@@ -74,7 +79,7 @@ permissions:
 
 jobs:
   ai-review:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.LOGISK_CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     outputs:
       verdict: ${{ steps.verdict.outputs.verdict }}

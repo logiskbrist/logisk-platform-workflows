@@ -7,6 +7,11 @@ name: verify-prod
 on:
   workflow_call:
     inputs:
+      runner:
+        required: false
+        type: string
+        default: ''
+        description: "Runner label for this workflow's jobs. Empty = the caller org's LOGISK_CI_RUNNER variable, else ubuntu-latest."
       url:
         required: false
         type: string
@@ -86,7 +91,7 @@ permissions:
 
 jobs:
   verify-prod:
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || vars.LOGISK_CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     outputs:
       result: ${{ steps.result.outputs.result }}
